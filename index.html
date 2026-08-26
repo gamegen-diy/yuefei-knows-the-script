@@ -1,0 +1,265 @@
+<!DOCTYPE html><html lang="zh-TW"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>十二道金牌:這次追不上我</title><style>
+:root{--red:#7b1e26;--gold:#c9a227;--bg:#f7f1e5;--ink:#2b2420;--card:#fffdf8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,'PingFang TC','Noto Sans TC',sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column;align-items:center}
+#hud{position:sticky;top:0;z-index:9;width:100%;max-width:560px;background:var(--card);border-bottom:2px solid var(--gold);padding:8px 12px;box-shadow:0 2px 8px #0002}
+#stats{display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px}
+#stats span{background:#f0e8d8;border-radius:10px;padding:2px 8px}
+#devbar{height:10px;background:#e5dcc8;border-radius:5px;margin-top:6px;overflow:hidden;position:relative}
+#devfill{height:100%;width:0%;background:linear-gradient(90deg,#3a7d44,#c9a227 45%,#b3452c 75%,#7b1e26);transition:width .6s}
+#devlabel{font-size:11px;color:#7b1e26;margin-top:2px;font-weight:600}
+#stage{width:100%;max-width:560px;padding:14px 14px 90px;flex:1}
+.scene{background:var(--card);border-left:4px solid var(--gold);border-radius:6px;padding:16px;box-shadow:0 1px 6px #0002;animation:in .4s}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1}}
+.ch{font-size:12px;letter-spacing:2px;color:var(--gold);font-weight:700;margin-bottom:6px}
+.txt{font-size:16.5px;line-height:1.85;white-space:pre-wrap}
+.os{margin-top:12px;background:#fdf6df;border-radius:8px;padding:10px 12px;font-size:14.5px;color:#6b5510;line-height:1.7}
+.os::before{content:"🧠 穿越者OS:";font-weight:700;display:block;margin-bottom:2px}
+.fore{margin-top:10px;background:#eee9f5;border-radius:8px;padding:10px 12px;font-size:14px;color:#4a3d6b;line-height:1.7}
+.fore::before{content:"🔮 預知劇本:";font-weight:700;display:block;margin-bottom:2px}
+.fore.blur{filter:none;color:#8d84a5}.fore.blur::before{content:"🔮 預知劇本(訊號不穩…):"}
+.fore.dead{color:#a09aae;text-decoration:line-through}.fore.dead::before{content:"🔮 預知劇本(已失靈):";text-decoration:none}
+.choices{margin-top:16px;display:flex;flex-direction:column;gap:10px}
+button.cbtn{border:0;border-radius:10px;padding:14px;font-size:15.5px;text-align:left;line-height:1.5;cursor:pointer;background:#fff;box-shadow:0 1px 4px #0003;color:var(--ink);transition:transform .08s}
+button.cbtn:active{transform:scale(.97)}
+.tag{display:inline-block;font-size:11.5px;border-radius:4px;padding:1px 7px;color:#fff;margin-right:7px;vertical-align:1px}
+.t照劇本{background:#5c7a5e}.t開掛{background:#b3452c}.t第三條路{background:#3d5a80}.t前世{background:#8a6d1a}
+button.mem{background:linear-gradient(135deg,#fff8e0,#ffe9a8);border:1.5px solid var(--gold)}
+.card{background:linear-gradient(160deg,#7b1e26,#4a1116);color:#f5ead0;border-radius:12px;padding:20px;box-shadow:0 4px 16px #0005;animation:in .5s}
+.card h2{color:var(--gold);margin-bottom:10px;font-size:20px}
+.card .ttl{font-size:26px;font-weight:800;margin:8px 0;color:#fff}
+.card ul{list-style:none;margin:10px 0}
+.card li{padding:3px 0;font-size:14.5px}
+.card .st{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;font-size:13px}
+.card .st span{background:#ffffff22;border-radius:8px;padding:3px 9px}
+.hint{margin-top:12px;font-size:12.5px;color:#c9b9a0;text-align:center}
+.toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:#2b2420;color:#ffe9a8;padding:9px 16px;border-radius:20px;font-size:13.5px;z-index:99;animation:tin 2.6s forwards;max-width:88%;text-align:center}
+.foldbtn{border:0;background:#efe7d4;color:#8a6d1a;border-radius:8px;padding:8px 12px;font-size:13.5px;cursor:pointer;margin-bottom:4px}
+.folded{display:none}
+@keyframes tin{0%{opacity:0}10%{opacity:1}80%{opacity:1}100%{opacity:0}}
+</style></head><body>
+<div id="hud">
+ <div id="stats"></div>
+ <div id="devbar"><div id="devfill"></div></div>
+ <div id="devlabel"></div>
+</div>
+<div id="stage"></div>
+<script>
+// ====== 引擎:節點式敘事 + 屬性帳本 + 偏離度 + 死亡重生繼承 ======
+const SAVE='yuefei_v1', LIVES='yuefei_lives_v1', SEENK='yuefei_seen_v1', MODEK='yuefei_mode_v1';
+function txtMode(){return localStorage.getItem(MODEK)||'lite'}
+function toggleMode(){localStorage.setItem(MODEK,txtMode()==='lite'?'full':'lite');render()}
+function seenMap(){try{return JSON.parse(localStorage.getItem(SEENK)||'{}')}catch(e){return {}}}
+function markSeen(id){const s=seenMap();if(s[id]===undefined){s[id]=G.life;localStorage.setItem(SEENK,JSON.stringify(s))}}
+function isOldNews(id){const s=seenMap();return s[id]!==undefined&&s[id]<G.life}
+function unfold(){document.querySelectorAll('.folded').forEach(el=>el.classList.remove('folded'));const b=document.getElementById('foldbtn');if(b)b.remove()}
+let G=null;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const FATES=[
+ {id:'宗澤顯靈',hint:'這一世,過河之志安穩,歷史和你記憶中幾乎一致。',gateWu:0,gateBing:0,evtDev:0,poolCap:2},
+ {id:'完顏兀朮在看',hint:'金國的眼睛這一世盯得特別緊,劇本外的怪事會接二連三找上門。',gateWu:0,gateBing:0,evtDev:-20,poolCap:3},
+ {id:'靖康未雪',hint:'這一世,朝野對「忠義」的標準特別嚴——想靠忠義值壓場,得再乾淨一點。',gateWu:8,gateBing:0,evtDev:-10,poolCap:2},
+ {id:'張俊眼紅',hint:'這一世,同僚的眼紅來得特別快,金牌催辦度的風向也跟著更緊。',gateWu:0,gateBing:8,evtDev:0,poolCap:2},
+ {id:'岳雲請戰',hint:'這一世,聖眷更難掙——趙構要看到更多赤誠才肯信你。',gateWu:0,gateBing:0,gateDiao:10,evtDev:0,poolCap:2},
+ {id:'秦檜磨墨',hint:'歷史在頑固地想彈回原樣——順著劇本走,偏離會被悄悄修復。',gateWu:5,gateBing:5,evtDev:-10,poolCap:3,scriptPull:true},
+ {id:'岳家軍威正盛',hint:'一切順得反常……門檻鬆了,但順得讓你發毛。',gateWu:-8,gateBing:0,gateDiao:-5,evtDev:15,poolCap:1}];
+function fresh(){const life=lives().length+1;
+ const fate=life<2?FATES[0]:FATES[1+Math.floor(Math.random()*(FATES.length-1))];
+ return {node:'P0',dev:0,wu:85,xin:45,diao:55,bing:0,flags:{},changed:[],life:life,fate:fate}}
+function lives(){try{return JSON.parse(localStorage.getItem(LIVES)||'[]')}catch(e){return []}}
+function saveLife(deathId){const L=lives();L.push({death:deathId,flags:Object.keys(G.flags),life:G.life});localStorage.setItem(LIVES,JSON.stringify(L))}
+function hasMem(k){return lives().some(l=>l.flags.includes(k)||l.death===k)}
+function save(){localStorage.setItem(SAVE,JSON.stringify(G))}
+function load(){try{const s=localStorage.getItem(SAVE);return s?JSON.parse(s):null}catch(e){return null}}
+function devTier(d){return d<=25?['照劇本','你的預知 100% 準,抄答案模式']:d<=50?['微偏','大事還照走,細節開始對不上']:d<=75?['亂流','預知一半失靈,舊知識可能害你']:['脫稿','歷史已是你沒讀過的版本']}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+function fx(e){if(!e)return;const b={dev:'偏離',wu:'忠義',xin:'兵權',diao:'聖眷',bing:'金牌'};let msgs=[];
+ for(const k in e){if(k==='flag'){e.flag.forEach(f=>{G.flags[f]=1});continue}
+  if(k==='changed'){G.changed.push(e.changed);msgs.push('📜 歷史改變:'+e.changed);continue}
+  if(k==='diao'&&G.diao===null)G.diao=0;
+  const old=G[k];G[k]=clamp((G[k]??0)+e[k], 0, k==='dev'?100:100);
+  if(b[k]&&e[k]!==0)msgs.push(b[k]+(e[k]>0?'+':'')+e[k]);}
+ if(msgs.length)toast(msgs.join('  '));}
+function fateShift(k){const f=G.fate||{};return k==='wu'?(f.gateWu||0):k==='bing'?(f.gateBing||0):k==='diao'?(f.gateDiao||0):0}
+function req(r){if(!r)return true;
+ if(r.mem&&!hasMem(r.mem))return false;
+ if(r.flag&&!G.flags[r.flag])return false;
+ if(r.noflag&&G.flags[r.noflag])return false;
+ for(const k of['dev','wu','xin','bing','diao']){if(r[k]!==undefined&&(G[k]??-1)<r[k]+fateShift(k))return false}
+ if(r.max)for(const k in r.max){if((G[k]??0)>r.max[k]+fateShift(k))return false}
+ return true}
+function hud(){const s=document.getElementById('stats');
+ s.innerHTML=`<span>⚔️ 忠義 ${G.wu}</span><span>🛡 兵權 ${G.xin}</span>`+(G.diao!==null?`<span>👑 聖眷 ${G.diao}</span>`:'')+`<span>🔔 金牌 ${G.bing}</span><span>🔁 第 ${G.life} 世</span><span onclick="toggleMode()" style="cursor:pointer;background:#c9a227;color:#fff">${txtMode()==='lite'?'⚡ 爽讀':'📖 完整'}</span>`;
+ document.getElementById('devfill').style.width=G.dev+'%';
+ const[t,d]=devTier(G.dev);
+ document.getElementById('devlabel').textContent=`命運偏離 ${G.dev}%【${t}】 ${d}`}
+function render(){const n=STORY[G.node];if(!n){document.getElementById('stage').innerHTML='<div class="scene">節點缺失:'+G.node+'</div>';return}
+ hud();save();
+ const st=document.getElementById('stage');
+ if(n.card){st.innerHTML=cardHTML(n);window.scrollTo(0,0);return}
+ let effOs=(G.life>=3&&n.os3)?n.os3:(G.life>=2&&n.os2)?n.os2:n.os;
+ const hasVariant=effOs!==n.os;
+ const full=txtMode()==='full';
+ const effText=(full&&n.textFull)?n.textFull:n.text;
+ if(full&&n.osFull&&!hasVariant)effOs=n.osFull;
+ const fold=isOldNews(G.node)&&!hasVariant;markSeen(G.node);
+ const fc=fold?' folded':'';
+ let h=`<div class="scene"><div class="ch">${n.chapter||''}</div>`;
+ if(fold)h+=`<button class="foldbtn" id="foldbtn" onclick="unfold()">⏩ 前世看過的劇情(點開重讀)</button>`;
+ h+=`<div class="txt${fc}">${effText}</div>`;
+ if(effOs)h+=`<div class="os${fc}">${effOs}</div>`;
+ if(n.fore){const cls=G.dev>75?'dead':G.dev>50?'blur':'';let f=n.fore;
+  if(G.dev>75)f='(雜訊)…史書上沒有這一頁了。接下來發生什麼,連你也不知道。';
+  else if(G.dev>50&&n.foreBlur)f=n.foreBlur;
+  if(G.node==='P0'&&G.life>=2)f+='\n⚡ 本世天命:'+(G.fate?G.fate.hint:'');
+  h+=`<div class="fore ${cls}${fc}">${f}</div>`}
+ h+='<div class="choices">';
+ n.choices.forEach((c,i)=>{if(!req(c.req))return;
+  const mem=c.tag==='前世';
+  const tagHtml=c.tag?`<span class="tag t${c.tag}">${mem?'✨ 前世記憶':c.tag}</span>`:'';
+  const lbl=(c.tag==='照劇本'&&G.dev>75)?c.label+'(⚠️ 劇本已斷線,後果自負)':c.label;
+  h+=`<button class="cbtn ${mem?'mem':''}" onclick="pick(${i})">${tagHtml}${lbl}</button>`});
+ h+='</div></div>';st.innerHTML=h;window.scrollTo(0,0)}
+const EVT={};  // 阿斗版亂流事件攔截點:事件池另案建置,先留空(機制保留)
+function pick(i){const c=STORY[G.node].choices[i];
+ if(!c||!req(c.req))return;
+ if(c.tag==='照劇本'&&G.dev>75){G.dev=clamp(G.dev+3,0,100);toast('你以為在照劇本?劇本早就沒了——你在裸奔(偏離+3)')}
+ else if(c.tag==='照劇本'&&G.fate&&G.fate.scriptPull&&G.dev>0){G.dev=clamp(G.dev-2,0,100);toast('劇本反撲:歷史悄悄把你拉回去了一點(偏離-2)')}
+ fx(c.fx);
+ if(c.death){saveLife(c.death);G.node=c.death;render();return}
+ let t=c.goto;
+ if(t==='__RESUME__')t=G.pending||'P0';
+ const evShift=(G.fate&&G.fate.evtDev)||0;
+ const ev=EVT[t];
+ if(ev&&G.dev>=Math.max(20,ev.dev+evShift)&&!G.flags['evt_'+ev.node]){
+  G.flags['evt_'+ev.node]=1;
+  if(!seenEvs()[ev.node]){markEv(ev.node);G.pending=t;G.node=ev.node;render();return}
+  const p=pickPool();if(p){G.pending=t;G.node=p;render();return}
+ }
+ if(POOLBEATS[t]&&G.dev>=Math.max(20,35+evShift)&&(G.poolCount||0)<((G.fate&&G.fate.poolCap)||2)&&!G.flags['pool_'+t]){
+  G.flags['pool_'+t]=1;
+  const p=pickPool();
+  if(p){G.poolCount=(G.poolCount||0)+1;G.pending=t;G.node=p;render();return}
+ }
+ G.node=t;render()}
+function cardHTML(n){const[t]=devTier(G.dev);
+ const title=n.titleFn?n.titleFn():n.title;
+ let h=`<div class="card"><h2>${n.h2}</h2><div class="ttl">${title}</div>
+ <div class="st"><span>偏離 ${G.dev}%【${t}】</span><span>忠義 ${G.wu}</span><span>兵權 ${G.xin}</span>${G.diao!==null?`<span>聖眷 ${G.diao}</span>`:''}<span>金牌 ${G.bing}</span><span>第 ${G.life} 世</span></div>`;
+ if(G.changed.length)h+=`<ul>${G.changed.map(c=>'<li>📜 '+c+'</li>').join('')}</ul>`;
+ const DN={D_qinhui:'秦檜構陷',D_junfa:'軍閥構陷','自願輪迴':'看破紅塵'};
+ const past=lives().map(l=>DN[l.death]||l.death);
+ if(past.length)h+=`<div style="font-size:13px;color:#c9b9a0;margin-top:6px">前世死因:${past.join(' → ')}</div>`;
+ h+=`<div class="txt" style="font-size:15px;margin-top:8px">${n.text||''}</div><div class="choices">`;
+ n.choices.forEach((c,i)=>{if(!req(c.req))return;h+=`<button class="cbtn" onclick="pick(${i})">${c.label}</button>`});
+ h+=`</div><div class="hint">截圖分享你的第 ${G.life} 世戰績</div></div>`;return h}
+function rebirth(){localStorage.removeItem(SAVE);G=fresh();render()}
+// ====== 劇本資料:《十二道金牌:這次追不上我》岳飛 序章+第一章 ======
+// 唯一真相來源 = content_YUEFEI_prologue.js / content_YUEFEI_chapter1.js,以下為逐字合併嵌入。
+// 屬性 key 對映(引擎不動,語意換皮):wu=忠義值 / xin=兵權值 / diao=聖眷值 / bing=金牌催辦度 / dev=偏離度
+
+// ── MiniMax M3 生成劇情文本 + 組裝端設計遊戲邏輯:序章 ──
+// 寫手(MiniMax M3 生成劇情文本 + 組裝端設計遊戲邏輯):岳飛序章「盡忠報國」節點交付
+// 對照 yuefei_spec_v1.md 序章段落:P0→P0b→P1(ABC)→P2a/P2b/P2c(各2節點)→P3(序章BOSS,三線匯流ABC)→SEQ_END
+// 屬性 key 對映(引擎不動,語意換皮):wu=忠義值 / xin=兵權值 / diao=聖眷值 / bing=金牌催辦度 / dev=偏離度
+const CONTENT_YUEFEI_A = {
+P0:{chapter:'序章|背上那一針',text:'你醒在湯陰老屋的硬木榻上。母親跪在你背後，針尖抵著皮肉，最後一筆「國」字還沒收。血珠順著脊椎滑下來，溫熱的，帶著硯池裡硯砂的腥。你低頭看銅鏡——刻進你皮肉的是「盡忠報國」四個字。',os:'等等……刺青這麼痛，岳母手都沒抖一下？後世說書先生還把『盡』改成了『精』，好聽是好聽，但教科書不考這個啊。而且——等等，我現在是岳飛？',fore:'劇本：宗澤賞識→杜充接任→開封建康反覆失守→朱仙鎮大捷→十二道金牌→風波亭·莫須有·三十九歲。',choices:[{label:'不動，讓母親刺完',tag:'照劇本',fx:{wu:5},goto:'P0b'},{label:'張口想問……但忍住',tag:'開掛',fx:{dev:5,wu:-5},goto:'P0b'},{label:'默記這四個字的位置',tag:'第三條路',fx:{dev:5},goto:'P0b'}]},
+P0b:{chapter:'序章|老將軍的火把',text:'東京留守司的夜帳點著粗蠟。宗澤六十二歲了，眼窩深陷，一把花白鬍子遮住頸上舊疤。他看著你這個從士兵裡拔出來的小年輕，忽然拍案：「你有名將之姿。」帳外張憲提著長槍路過，朝你咧嘴一笑，渾然不知十幾年後他會跟你綁在同一道罪名上。',os:'『名將之姿』——老爺子您眼光是真的準，準到我自己都毛。被您點名那位下場您也看到了吧？',fore:'劇本：宗澤賞識→任秉義郎→宗澤死→杜充繼任→',choices:[{label:'低頭領命，先做好本分',tag:'照劇本',fx:{wu:5},goto:'P1'},{label:'當場請纓，要立功',tag:'開掛',fx:{xin:5,dev:5},goto:'P1'},{label:'不急表現，找張憲聊聊',tag:'第三條路',fx:{dev:5,xin:5},goto:'P1'}]},
+P1:{chapter:'序章|過河，過河',text:'建炎二年，宗澤病榻前。帳裡藥味壓不住血腥，老將軍枯瘦的手抓住你腕子：「這半壁江山，我三呼過河，沒人應我。你敢應我嗎？」滿帳將校鴉雀無聲。你知道老人家下個月就會死，知道接任的杜充會開門揖盜，知道這座城十年內三次易手。',os:'老闆臨終交辦『KPI：收復中原』，全公司沒人敢接話，只有菜鳥岳飛站在白板前。這題我會答——但答案會讓我三年後被十二道金牌召回，然後在風波亭被『基於公司整體考量』資遣。',fore:'劇本：宗澤死→杜充懦弱棄東京→岳飛隨軍潰退→建康失守→中興四將格局成形。',choices:[{label:'含淚應下，但不越權',tag:'照劇本',fx:{wu:10},goto:'P2a'},{label:'立軍令狀：我替你守',tag:'開掛',fx:{dev:20,xin:15,wu:5,flag:['私守開封']},goto:'P2b'},{label:'不當眾應，先連夜串聯',tag:'第三條路',fx:{dev:10,xin:10,flag:['暗結盟']},goto:'P2c'}]},
+P2a:{chapter:'序章|南撤路上',text:'杜充的旗幟往南飄,你身後是八萬大軍的腳步聲,混著黃河灘塗上腐爛的泥腥味。探馬從北面馳回,渾身泥漿,說完「東京……失陷」四個字就栽下馬。四周死寂,有人低頭,有人把牙咬出血。你嚥下喉頭的鐵鏽味,手按在刀柄上,指節發白。',os:'杜充這貨是怎麼當上東京留守的?靠關係吧……等等,我現在也是他手下。我是不是也該準備一份履歷,等面試下一份工作?',fore:'劇本:杜充南撤→1129年金兵南下→杜充叛降',choices:[{label:'把話壓下去,服從軍令',tag:'照劇本',fx:{wu:5},goto:'P2a2'},{label:'私下痛罵杜充棄城之舉',tag:'開掛',fx:{dev:5,wu:-5},goto:'P2a2'},{label:'默默記下杜充每次失誤',tag:'第三條路',fx:{dev:5,xin:5},goto:'P2a2'}]},
+P2a2:{chapter:'序章|前路茫茫',text:'軍帳裡燭火搖晃,地圖上東京的位置被戳了個洞。士氣像浸了水的棉絮,沉得提不起來。糧草官低聲稟報,南下後沿途徵糧極難,弟兄們腳底磨出血泡,卻不知明日該往何處。你盯著帳外烏鴉掠過枯枝,腦中盤算著下一步。',os:'繼續跟著杜充走,等於坐等他叛變那天集體當俘虜……我現在的選項,怎麼看都像在公司跟錯主管的標準流程圖。',fore:'劇本:南撤→杜充叛降→岳飛轉投張所',choices:[{label:'服從新令,繼續南撤',tag:'照劇本',fx:{wu:5},goto:'P3'},{label:'私下串聯不願再退的弟兄',tag:'開掛',fx:{dev:10,xin:5},goto:'P3'},{label:'先寫信問前線老同僚',tag:'第三條路',fx:{dev:5,diao:5},goto:'P3'}]},
+P2b:{chapter:'序章|抗命守城',text:'開封城頭,你站在剛修補過的垛口邊,城下百姓端著粥、舉著漿,哭著喊將軍萬歲。斥候卻從南邊帶回另一道聖旨的抄本——語氣冰冷,斥你「擁兵抗命」,再不撤即問罪。夜風灌進城牆縫隙,獵獵作響,像朝廷的詰問。',os:'歷史上岳飛抗命的紀錄其實很克制,真正硬抗到底會死得比風波亭還快……但這城裡的老百姓,真的就這樣丟著嗎?',fore:'劇本:抗命守城→朝廷震怒→最終被迫撤離',choices:[{label:'上表恭順解釋守城實情',tag:'照劇本',fx:{wu:5},goto:'P2b2'},{label:'硬上疏痛陳棄城之謬',tag:'開掛',fx:{dev:15,xin:10,wu:-10},goto:'P2b2'},{label:'暗聯士紳鄉勇擴充守軍',tag:'第三條路',fx:{dev:10,xin:10},goto:'P2b2'}]},
+P2b2:{chapter:'序章|使者至',text:'朝廷使節的馬隊停在南門外,黃綾詔書捧在匣中,侍從腰佩的天子劍反著光。圍觀百姓鴉雀無聲,只聽見你鎧甲下心跳擂鼓般響。使者展開詔書,最後一句是「若再遷延,軍法從事」。城裡還有未撤完的老弱,街尾傳來孩童的哭聲。',os:'風波亭的種子就是這樣種下的——每一道「撤」的聖旨都對,每一個服從的將軍都錯。資遣信和聖旨,格式不同,本質一樣。',fore:'劇本:最終撤離→開封陷落→岳飛轉戰江南',choices:[{label:'奉詔撤離,帶遺憾南下',tag:'照劇本',fx:{wu:5},goto:'P3'},{label:'死守到最後一刻再突圍',tag:'開掛',fx:{dev:15,xin:10},goto:'P3'},{label:'交涉折衷:有序撤並先安民',tag:'第三條路',fx:{dev:5,diao:5},goto:'P3'}]},
+P2c:{chapter:'序章|深夜密議',text:'營帳後的枯井旁,月光照不到的死角,三個人影挨近。王貴壓低嗓門罵了句粗話,牛皋的拳頭還在另一人肩頭輕捶。你掃視四周,確認巡哨的腳步聲遠去,才啞著嗓子開口。井裡飄上來一股地底的霉味,像這個朝廷悶在胸口的腐氣。',os:'岳家軍的夢幻陣容第一次在歷史的縫隙裡碰頭——史書沒寫過這頓宵夜,我現在是在偷改編劇本,還是偷渡平行宇宙?',fore:'劇本:此夜無記載→後事不詳',foreBlur:'劇本訊號不穩:……東京……留守……叛……',choices:[{label:'謹慎試探,不輕易表態',tag:'照劇本',fx:{wu:5},goto:'P2c2'},{label:'直接攤牌號召抗命留守',tag:'開掛',fx:{dev:15,xin:10,wu:-10},goto:'P2c2'},{label:'不攤牌,分頭建暗聯絡網',tag:'第三條路',fx:{dev:10,xin:5},goto:'P2c2'}]},
+P2c2:{chapter:'序章|暴露風險',text:'次日清早,杜充的親兵在營中多繞了兩圈,似乎嗅到了什麼。王貴的臉色發青,牛皋的刀藏在氈布下。帳外傳令兵高喊整軍,說杜留守午後要閱兵——你明白,再不決定,這點火種隨時會被踩熄。',os:'職場潛規則:在你準備好攤牌之前,老闆永遠會先開會。我在這裡學到的是——古代版也一樣,連閱兵都像臨時加的晨會。',fore:'劇本:杜充叛降在即→局勢急轉直下',choices:[{label:'按兵不動,靜候局勢明朗',tag:'照劇本',fx:{wu:5},goto:'P3'},{label:'提前發難,搶先行動',tag:'開掛',fx:{dev:15,xin:10,wu:-10},goto:'P3'},{label:'推王貴出面,自己退居幕後',tag:'第三條路',fx:{dev:5,diao:5},goto:'P3'}]},
+P3:{chapter:'序章BOSS|牛頭山夜襲',text:'建康城外,牛頭山。夜風裹著初冬的霜氣,遠處金營帳火連成一片橘紅。你伏在山脊枯草裡,身旁的背嵬軍將士臉上塗著鍋灰,八百人沒有一點聲響。手中長槍還帶著昨夜磨出的鐵鏽味,「盡忠報國」四個字隔著衣甲隱隱發癢——你心想,這大概就是所謂的「忍到極致,出手才準」。兀朮的帥旗就在山下第三重帳,北風正順。',os:'刺青是「盡忠報國」不是「精忠報國」啊喂!歷史老師當年講錯害我記了二十年。而且我現在的處境就像周五下班前老闆突然丟急件——明知是坑,八百壯士還等著我喊開工。',fore:'劇本:八百背嵬夜襲金營 → 三百騎衝殺 → 兀朮倉皇北撤 → 岳家軍自此名震江淮。',choices:[{label:'照計行事,依原案夜襲',tag:'照劇本',fx:{xin:15,wu:5,changed:'牛頭山之役,一如史書所寫,兀朮倉皇撤軍。'},goto:'SEQ_END'},{label:'加碼疑兵,斷其歸路擒兀朮',tag:'開掛',fx:{dev:20,xin:20,flag:['兀朮授首未遂'],changed:'沒擒到兀朮本人,但他自此終身忌憚岳家軍。'},goto:'SEQ_END'},{label:'陣前喊話,直播式羞辱敵軍',tag:'第三條路',fx:{dev:10,wu:5,changed:'牛頭山一戰,岳飛之名第一次讓金國軍營聞風色變。'},goto:'SEQ_END'}]}
+};
+// ── 序章 END ──
+
+// ── 第一章 ──
+// 寫手(MiniMax M3 生成劇情文本 + 組裝端設計遊戲邏輯):岳飛第一章「十二道金牌」節點交付
+// C0/C1/C2/C3/C3b1/C3b2/C4(章BOSS,5選項4結局分支)/C4_D(黑化十字路口)/死亡節點x2/第一章結算卡x4
+// 屬性 key 對映:wu=忠義值 xin=兵權值 diao=聖眷值 bing=金牌催辦度 dev=偏離度
+// C4章BOSS門檻用引擎原生req語法(阿斗傳.html req()函式核對過):
+// 最低門檻 req:{diao:65};複合門檻 req:{flag:'抗命猛攻',xin:70};最高門檻 req:{max:{wu:40}}
+const CONTENT_YUEFEI_B = {
+C0:{chapter:'第一章|朝堂主戰',text:'你站在垂拱殿的玉階下,金絲燭燈把你的影子拉得極長。剛才那句「直抵黃龍府,與諸君痛飲爾」還在殿中迴盪,幾位主戰派老臣眼眶泛紅。你聞得到殿外初春的濕泥味,混著御香。腦中那塊半透明的面板還亮著,刺眼得不像這個朝代該有的東西。',os:'穿越第一天就直接打開十二道金牌的死亡預告書,這運氣買樂透都中不了。關鍵是——歷史那個岳飛,就是這樣「明知不可為而為之」的啊。我現在要替他活下去,還是替他死一次?',fore:'劇本:1140年請戰→1140-1141連勝→十二道金牌班師→1142年風波亭',choices:[{label:'慷慨陳詞,一字不收',tag:'照劇本',fx:{wu:10},goto:'C1'},{label:'主戰之餘,私下留一條政治後路',tag:'開掛',fx:{dev:10,diao:5},goto:'C1'},{label:'主戰不變,措辭更謹慎些',tag:'第三條路',fx:{dev:5,wu:5},goto:'C1'}]},
+C1:{chapter:'第一章|朝堂暗流',text:'散朝的鐘聲還在耳邊嗡嗡作響,秦檜從你身側走過,官袍下擺擦過你的靴尖,連個眼神都懶得給。轉過廊柱,你親眼看見張俊的親兵把一封本該發去前線的調糧文書塞進袖子。你知道,這不是第一次,也不會是最後一次。',os:'職場經典畫面:你衝鋒陷陣談下大客戶,隔壁部門主管偷偷把你PPT的署名改成他自己。秦檜那邊的邏輯更狠——他連你的客戶都想整個搶走。',fore:'劇本:張俊後助秦檜誣岳,奪淮西軍後反噬岳家軍',choices:[{label:'隱忍不發,先記下這筆帳',tag:'照劇本',fx:{wu:5},goto:'C2'},{label:'當眾挑破,逼他表態',tag:'開掛',fx:{dev:10,wu:10,diao:-15,flag:['張俊結怨']},goto:'C2'},{label:'分潤戰功,拉他入夥',tag:'第三條路',fx:{dev:15,diao:5,wu:-15,flag:['分功']},goto:'C2'}]},
+C2:{chapter:'第一章|父子夜話',text:'帳簾被掀開,岳雲帶著一身的夜露闖進來,鎧甲還沒卸,眉間那股年少銳氣壓都壓不住。你手邊的軍報墨跡未乾,燭火一晃,他的影子幾乎比你還高。他還不知道,十二年後他會和你並肩跪在風波亭那塊冷地上,父子同赴黃泉。',os:'天啊,他現在滿眼都是「爹讓我去打先鋒」,他不知道打贏回去那條路上有十二道等著他的金牌。這種資訊差,當爹的最難熬。',fore:'劇本:岳雲日後同陷風波亭,父子同日遇害',choices:[{label:'壓下他的請戰,要他沉住氣',tag:'照劇本',fx:{wu:5},goto:'C3'},{label:'說出心裡話:怕的不是金人',tag:'第三條路',fx:{diao:15,wu:10,dev:5,flag:['父子同心']},goto:'C3'},{label:'派他去最險的先鋒,以戰代言',tag:'開掛',fx:{dev:10,xin:5},goto:'C3'}]},
+C3:{chapter:'第一章|郾城金甲',text:'你站在郾城城頭，血腥味還沒散。斥候遞上一封泥金信函——金字牌，火漆未乾。副將張憲的臉色瞬間刷白。遠處，探子回報：朱仙鎮的金兵旌旗正在後撤。',os:'十二道金牌……快遞員不喘氣的嗎？趙構跟現代主管一樣，奪命連環call，傳送門前還貼心備註『已讀不回將視為抗命』。',fore:'劇本：郾城大捷→十二道金牌連發→班師→十年之功廢於一旦',foreBlur:'[劇本訊號不穩]……金牌……不止一道？……開封……朱仙鎮……',choices:[{label:'接令，拔營班師。',tag:'照劇本',fx:{bing:3,diao:5,wu:15},goto:'C3b1'},{label:'串聯韓劉，聯名死諫拖時間。',tag:'開掛',fx:{dev:20,diao:-10,bing:1,flag:['聯名死諫']},goto:'C3b1'},{label:'先按住金牌，揮軍直取朱仙鎮。',tag:'第三條路',fx:{dev:25,xin:20,bing:4,diao:-10,wu:-20,flag:['抗命猛攻']},goto:'C3b1'}]},
+C3b1:{chapter:'第一章|相府暗棋',text:'臨安相府書房，秦檜撥弄燈芯，案上攤著你這三個月每一份戰報的副本。門客低聲稟報：「岳帥……似乎沒有按預期回師。」秦檜筆尖一頓，墨汁滴在《秦氏族譜》邊緣，暈出一小塊黑漬。',os:'劇本：秦檜→構陷。現代解讀：甲方對你提案有意見，準備發一封『基於公司整體考量』的調整通知書。',fore:'劇本：秦檜開始記錄岳飛違制之處→累積成莫須有罪狀',choices:[{label:'不管朝堂，只管練兵。',tag:'照劇本',fx:{wu:5,flag:['QinHui1']},goto:'C3b2'},{label:'放煙霧彈，擾亂秦檜判斷。',tag:'開掛',fx:{dev:10,diao:-10,flag:['QinHui1']},goto:'C3b2'},{label:'主動示好，穩住相府這條線。',tag:'第三條路',fx:{dev:10,diao:5,flag:['QinHui1']},goto:'C3b2'}]},
+C3b2:{chapter:'第一章|捉虎之議',text:'半月後，相府內室。王氏放下銀箸，湊近秦檜耳邊低聲道：「……捉虎易，放虎難。」秦檜握著茶盞的手微微一僵，窗外一陣秋風吹落幾片梧桐葉，正好飄進你遠在朱仙鎮的帥帳。',os:'王氏這句話根本是古代版『這個人能力太強管不住，建議儘快處理』。HR跟財務聯合會簽，員工看了一定笑不出來。',fore:'劇本：秦檜決意下手→構陷張憲→風波亭',choices:[{label:'不管風向，繼續整軍備戰。',tag:'照劇本',fx:{wu:5,flag:['QinHui2']},goto:'C4'},{label:'加固親信，提防隨時發難。',tag:'開掛',fx:{dev:10,xin:5,diao:-10,flag:['QinHui2']},goto:'C4'},{label:'對外放風穩聖眷，表忠心。',tag:'第三條路',fx:{dev:15,diao:5,flag:['QinHui2']},goto:'C4'}]},
+C4:{chapter:'第一章|章BOSS,第十二道金牌',text:'帳簾掀開的瞬間,一股冷風灌進來,燭火猛地晃了一下。第十一道金字牌還捧在傳令手裡,第十二道已經遞到你案前——朱漆木牌,金字燙得刺眼,一天之內連發十二道,這在大宋立國以來絕無僅有。帳中諸將鴉雀無聲,只有張憲的拳頭攥得骨節發白,發出細微的喀喀聲。你望著那塊牌子,嗅到南方十一月特有的、混著泥炭與松脂的冷冽氣息,耳邊響起母親針刺入背時那聲悶哼——盡忠報國,四個字,刻在皮肉上也刻在骨頭裡。',os:'現實生活中被公司奪命連環call奪命追稿,頂多是改到崩潰;岳飛是一天被奪命連環call十二次,call你的人還是他最想效忠的老闆。我現在的處境比連續加班七天還絕望——起碼過勞死不用一邊死一邊覺得是自己不夠忠心。',fore:'劇本:十二道金牌→班師→回臨安→莫須有→風波亭',choices:[{label:'接旨班師,十年之功廢於一旦',tag:'照劇本',fx:{diao:-20,wu:10},goto:'CH1_END_R'},{label:'上表剖白:臣迎的是江山非皇位之威脅',tag:'開掛',req:{diao:65},fx:{diao:20,wu:10},goto:'CH1_END_A'},{label:'不等宣讀,直取開封',tag:'第三條路',req:{flag:'抗命猛攻',xin:70},fx:{xin:15,wu:-10},goto:'CH1_END_B'},{label:'腦中閃過一個念頭:清君側',tag:'第三條路',req:{max:{wu:40}},fx:{dev:10},goto:'C4_D'},{label:'站在帳外,遲遲邁不開腳',tag:'照劇本',req:{max:{diao:15}},goto:'D_qinhui'}]},
+C4_D:{chapter:'第一章|懸崖',text:'金字牌的朱漆映在你瞳孔裡,像凝固的血。那個念頭一旦冒頭便再也按不下去——清君側,殺秦檜,迎回的不是二聖,是你自己該得的公道。帳中眾將都低著頭,沒人看見你此刻扭曲的臉。你聽見自己的心跳,一下一下,敲在鐵甲上,像戰鼓,又像喪鐘。',os:'我他媽一個現代打工人,居然在認真考慮「清君側」這個選項——放在現代這叫什麼?帶核心團隊集體離職順便告老闆一狀?但岳飛的兵權是真的,朝廷的猜忌也是真的,這念頭一冒頭,岳鵬舉就不再是岳鵬舉了。',fore:'劇本:若動兵,岳家軍成叛軍;若不動,金牌、詔獄、風波亭',choices:[{label:'做下去,岳家軍只認我',tag:'第三條路',fx:{dev:15},goto:'CH1_END_C'},{label:'收手,回頭已經太遲',tag:'照劇本',req:{xin:85,max:{wu:30}},goto:'D_junfa'}]},
+D_qinhui:{chapter:'死亡|未等金牌的囚徒',text:'你還在歸途上,臨安的刀就追上來了。驛站門被踢開,差官宣讀的不是聖旨,是秦檜早已擬好的罪狀。沒有十二道金牌,沒有三申五令,連趙構的面子話都省了。你跪在驛站後院,聽見母親當年刺下「盡忠報國」四個字的後背,被差官搜身的刀尖劃破。風從北邊吹來,你沒能再看一眼朱仙鎮的方向。',os:'所以秦檜根本不需要金牌啊朋友,劇本上那十二道是給讀者看的面子,實際上罪狀早就列印好了等蓋章,連趙構都只要簽名就好——職場術語叫「預先核准的資遣案」。',death:true,unlock:['莫須有的提前版'],choices:[]},
+D_junfa:{chapter:'死亡|連忠名都沒保住',text:'朝廷中書門下的使節,帶來的不是招撫,是解編的軍令。岳家軍旗幟被當場扯下,兵符被收走,你以「擁兵自重、圖謀不軌」下獄。刑部大堂上,秦檜連「莫須有」都懶得編,直接念出你歷年奏摺的摘錄——每一句忠心,都被他剪成反證。最後你從獄中望出去,那些曾喊「爺爺」的士兵,眼神已經像在看一個反賊。',os:'死於風波亭好歹還是忠臣,這條路連忠的資格都被沒收——現代人翻譯:你連被公司感謝牆掛一張照片的機會都沒有,直接從通訊錄被刪除。',death:true,unlock:['連忠的名聲都保不住'],choices:[]},
+CH1_END_R:{chapter:'第一章|結算卡,十年之功',text:'你接了最後一道金牌,率軍班師。那夜朱仙鎮百姓攔在道中哭,你沒回頭。回到臨安,你上表請辭兵權,秦檜的笑意在朝堂上藏都藏不住。\n\n秋後某日,詔書下,罪名莫須有。你在獄中聽見窗外孩童唱著「精忠報國」,低頭摸了摸背上四個針眼——母親當年刺的是「盡忠」,不是後世傳的那兩個字。\n\n風波亭的風,已經吹過來了。\n稱號:照劇本走完的忠臣\n這次,金牌追上你了嗎——追上了,一步都沒有少。\n你改變的歷史:目前,一件都沒有。',os:'照劇本走完的最大感覺是什麼?是「我每一場都打贏,結果輸給一張嘴」。現代人翻譯:你KPI全公司第一,年終被以「部門整體考量」資遣,連歡送會都沒有。',fore:'劇本:一如史書所寫,你正走向風波亭——第二章,見。',choices:[]},
+CH1_END_A:{chapter:'第一章|結算卡,活著走出朝堂',text:'你上那道自表書的時候,手心是濕的。聯名的十八道奏摺壓在趙構案頭,金牌緩發三日,朝中主戰派趁機反撲。秦檜的臉色第一次難看成那樣。\n\n最後詔書下來:班師,但保留樞密副使銜,岳家軍暫屯鄂州。你走出朝堂那天,陽光刺得你瞇眼——這次,他活著走出朝堂了。\n\n只是北伐未竟,開封仍在金人手裡,這帳,還沒算完。\n稱號:精忠,但活下來了\n這次,金牌追上你了嗎——追上了,但這次他活著走出了朝堂。\n你改變的歷史:金牌沒能把你送進風波亭。',os:'老闆今天沒砍你,但你以為KPI壓力會消失嗎?不會,金牌只是delay不是cancel,你只是把deadline往後推了一格——但至少你還能繼續寫下一季的報告。',fore:'劇本(已改寫):你活著走出了朝堂,但北伐尚未功成——第二章,見。',choices:[]},
+CH1_END_B:{chapter:'第一章|結算卡,朱仙鎮之後',text:'你沒有理會那十二道金牌,帳下將士抬頭看你的眼神亮得像刀鋒。岳家軍一日北上九十里,金人聞風潰退,朱仙鎮之後是開封。\n\n開封城頭的宋旗重新升起那天,臨安的詔書才姍姍來遲——措辭從「嚴令班師」變成了「嘉慰軍功」。朝廷拿你沒轍,因為生米已經煮成熟飯。\n\n只是你心裡清楚:這條路,已經不是任何一個前人走過的了。\n稱號:不等金牌的人\n這次,金牌追上你了嗎——沒有,你比金牌先到了開封。\n你改變的歷史:朱仙鎮之後,是開封。',os:'這條路的爽感不是打臉,是「老闆叫你停手你偏不停,還交出成績單,然後他只能幫你按讚」——但代價是,老闆心裡那根刺也種下了。',fore:'劇本(大幅改寫):你走出了史書沒寫過的路——第二章,見。',choices:[]},
+CH1_END_C:{chapter:'第一章|結算卡,清君側',text:'你沒有班師,沒有上表,沒有再對臨安存任何指望。大將軍的旗幟在營中升起,「清君側」三個字被繡在最中央。岳家軍,只認我一個主。\n\n帳中諸將跪地,眼中已無遲疑。但你獨坐帥帳,解開戰袍,指尖撫過背後四個字——「盡忠報國」——那是你母親一針一針刺下去的。你想起那晚她手在抖,血沿著脊骨往下流。\n\n你現在要做的事,會讓她那雙手白流。\n稱號:不再是岳飛的人\n這次,金牌追上你了嗎——這次,你沒給它機會。\n你改變的歷史:你活下來了,但岳飛沒有。',os:'這已經不是岳飛了,這是穿了岳飛皮的我自己——你以為黑化會很爽,但當那個刺字在你背上燒的時候,爽的是腎上腺素,痛的是你自己才知道的東西。',fore:'劇本:你已經走上一條史書會怎麼寫都不知道的路——第二章,見。',choices:[]}
+};
+// ── 第一章 END ──
+
+// ── 組裝端補的銜接節點(非寫手交付:序章結算卡 / 待續卡 / 輪迴卡)──
+const CONTENT_LINK = {
+SEQ_END:{card:true,h2:'序章結算',titleFn:()=>G.wu>=90?'盡忠如初,牛頭山記住了你的名字':(G.wu>=65?'牛頭山一戰,岳飛的名字第一次被寫進戰報':'序章尚未過去,忠義已經開始鬆動'),text:'牛頭山的夜色散了,兀朮的帥旗連夜北撤。從湯陰刺字的那一針,到宗澤病榻前的那句「你敢應我嗎」,你走到了這一步。\n下面這張表,是你到目前為止改寫的份量——十二道金牌還在路上等你。',choices:[
+ {label:'▶ 進入第一章:十二道金牌',goto:'C0'}]},
+TBC:{card:true,h2:'V1 試玩版到此為止',title:'感謝試玩',text:'序章+第一章試玩完成!第二章製作中——風波亭之後,史書還有話要說。你可以重生再開一世,前世的記憶會跟著你回去。',choices:[
+ {label:'🔄 重生,再開一世',goto:'__REBIRTH_SAVE__'}]},
+REBIRTH:{card:true,h2:'輪迴',title:'第 ? 世,啟動',text:'白光又亮起,那陣墨與硯砂的腥味先回來了。榻上,母親的針還按在你背上,最後一筆還沒收……一切重來,但這一次,你多帶了一份記憶上路。',choices:[
+ {label:'▶ 睜眼',goto:'__REBIRTH__'}]}
+};
+
+const STORY = Object.assign({}, CONTENT_YUEFEI_A, CONTENT_YUEFEI_B, CONTENT_LINK);
+
+// ====== 接線(組裝端;只補結構,不動任何一個字的劇情文本)======
+(function(){
+ // (1) 死亡節點:引擎把死亡記錄掛在 choice 的 c.death 上,寫手把 death:true 標在節點上。
+ //     這裡把兩邊接起來,並補上重生出口(原稿死亡節點沒有 choices,render 會當掉)。
+ const DEATHS=Object.keys(STORY).filter(k=>STORY[k].death===true);
+ DEATHS.forEach(k=>{if(!STORY[k].choices||STORY[k].choices.length===0)STORY[k].choices=[{label:'💀 重生:回到湯陰老家那根還沒收的針尖前(保留前世記憶)',goto:'REBIRTH'}]});
+ Object.keys(STORY).forEach(k=>{(STORY[k].choices||[]).forEach(c=>{
+  if(c.goto&&DEATHS.indexOf(c.goto)>=0){
+   c.death=c.goto;
+   const u=STORY[c.goto].unlock||[];
+   if(u.length){c.fx=Object.assign({},c.fx);c.fx.flag=(c.fx.flag||[]).concat(u);}
+  }})});
+ // (2) 第一章結算卡原稿 choices 是空陣列(沒有出口),接上待續卡。
+ ['CH1_END_R','CH1_END_A','CH1_END_B','CH1_END_C'].forEach(k=>{
+  if(STORY[k]&&STORY[k].choices&&STORY[k].choices.length===0)
+   STORY[k].choices.push({label:'▶ 待續:第二章(製作中)',goto:'TBC'})});
+})();
+
+// ====== 亂流事件池(岳飛版事件池不在這次範圍內,保留機制先留空;比照 spec §事件池 12-15個候選方向另案建置)======
+const EVPOOL = [];
+const SEENEVK='yuefei_seenev_v1';
+function seenEvs(){try{return JSON.parse(localStorage.getItem(SEENEVK)||'{}')}catch(e){return {}}}
+function markEv(id){const s=seenEvs();s[id]=1;localStorage.setItem(SEENEVK,JSON.stringify(s))}
+EVPOOL.forEach(e=>{STORY[e.id]={chapter:e.chapter,text:e.text,textFull:e.textFull,os:e.os,fore:e.fore,foreBlur:e.foreBlur,
+ choices:e.choices.map(c=>Object.assign({},c,{goto:'__RESUME__'}))}});
+const POOLBEATS={C1:1,C2:1,C3:1};
+function pickPool(){const order=['微偏','亂流','脫稿'];
+ const start=G.dev<=50?0:G.dev<=75?1:2;
+ const seen=seenEvs();
+ let cands=[];
+ for(let i=start;i>=0&&!cands.length;i--)cands=EVPOOL.filter(e=>e.tier===order[i]&&!seen[e.id]);
+ if(!cands.length)cands=EVPOOL.filter(e=>e.tier===order[start]);
+ if(!cands.length)return null;
+ const ev=cands[Math.floor(Math.random()*cands.length)];markEv(ev.id);return ev.id}
+
+// ====== 重生自覺變體(岳飛版 os2/os3 另案撰寫,先留空;引擎機制原封保留)======
+const OS_VARIANTS = {};
+Object.entries(OS_VARIANTS).forEach(([k,v])=>{if(STORY[k])Object.assign(STORY[k],v)});
+
+// 重生特殊處理
+const _pick=pick;pick=function(i){const c=STORY[G.node].choices[i];
+ if(c.goto==='__REBIRTH_SAVE__'){saveLife('自願輪迴');rebirth();return}
+ if(c.goto==='__REBIRTH__'){rebirth();return}
+ _pick(i)};
+// 啟動
+G=load()||fresh();
+if(G.node==='REBIRTH')G=fresh();
+render();
+</script></body></html>
